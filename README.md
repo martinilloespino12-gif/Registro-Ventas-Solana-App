@@ -176,3 +176,16 @@ Para tu primera prueba, crea un negocio, agrega un cliente, registra una venta y
 - [Comunidad de WayLearn en Discord](https://discord.gg/hvnpbZxu9b).
 
 Este es un proyecto educativo para **Devnet**. Las validaciones del formulario no sustituyen las restricciones del programa. Revisa [seguridad y alcance](./docs/SEGURIDAD-Y-ALCANCE.md) para conocer los límites del ejemplo y los aspectos que deben revisarse antes de producción.
+
+---
+
+## Mi implementación y evidencias (Devnet)
+
+- **Autor:** Martin Espinoza Francisco
+- **Repositorio:** https://github.com/martinilloespino12-gif/Registro-Ventas-Solana-App
+- **Program ID:** `FtMZA1cqf5jUrwCu3XYqG1RaDqAWoZWttAss4ZWwMxz`
+- **Mejora implementada:**
+  - Baja condicionada de clientes (`eliminar_cliente`), rechazando la eliminación cuando el cliente tiene ventas registradas (`CLIENTE_CON_VENTAS` / error `0x1772`).
+  - Validación de nombre obligatorio (`NOMBRE_VACIO` / error `0x1773`) y control de importes (`MONTO_INVALIDO` / error `0x1774`) con límite `MONTO_MAXIMO = 1_000_000`.
+- **Pruebas automatizadas (`npm test`):** 10/10 pruebas aprobadas en `tests/integracion-cliente.test.ts` (incluyendo serialización de `eliminar_cliente`, validaciones y traducción de errores personalizados).
+- **Verificación en Devnet:** Flujo completo probado en Devnet (creación de registro, alta de cliente, registro de venta, corrección de importe, devolución, baja de cliente sin ventas y rechazo de baja con ventas activas).
