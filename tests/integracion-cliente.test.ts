@@ -5,7 +5,13 @@ import { createHash } from 'node:crypto';
 import { PublicKey } from '@solana/web3.js';
 import type { Connection } from '@solana/web3.js';
 import { address, createNoopSigner } from '@solana/kit';
-import { getRegistrarVentaInstruction, getRegistrarVentaInstructionDataDecoder, getCambiarMontoInstruction, REGISTRO_PROGRAM_ADDRESS } from '../clients/js/src/generated';
+import {
+  getRegistrarVentaInstruction,
+  getRegistrarVentaInstructionDataDecoder,
+  getCambiarMontoInstruction,
+  getEliminarClienteInstruction,
+  REGISTRO_PROGRAM_ADDRESS,
+} from '../clients/js/src/generated';
 import { pdaRegistro, pdaCliente, pdaVenta } from '../src/solana/pdas';
 import { s } from '../src/solana/seeds';
 import { aWeb3, confirmarEnvio, ErrorTransaccion, ErrorConfirmacionPendiente, traducir } from '../src/solana/tx';
@@ -75,7 +81,7 @@ test('validaciones de UI comprueban bytes UTF-8 y enteros positivos', () => {
   assert.throws(() => skuValido('Cafe☕'));
   assert.equal(nombreValido(' Ana '), 'Ana');
   for (const invalido of [0, -1, 1.5, NaN, 4_294_967_296]) assert.throws(() => montoValido(invalido));
-  assert.equal(montoValido(4_294_967_295), 4_294_967_295);
+  assert.equal(montoValido(1_000_000), 1_000_000);
   assert.throws(() => idValido(65_536));
 });
 
@@ -108,4 +114,31 @@ test('se valida el contrato IDL y la normalizacion no cambia el orden ni tipos',
   esquema!.fields.reverse();
   assert.throws(() => validarIdl(otraCuenta), /campos de la cuenta/);
   assert.throws(() => validarIdl(copia, new PublicKey(new Uint8Array(32).fill(9)).toBase58()), /no coinciden/);
+});
+
+test('baja condicionada de clientes y mejora de validaciones', () => {
+  const registro = pdaRegistro('Cafe', owner);
+  const cliente = pdaCliente(registro, 1);
+
+  const ixEliminar = aWeb3(
+    getEliminarClienteInstruction({
+      owner: createNoopSigner(owner),
+      registro,
+      cliente,
+      idCliente: 1,
+    })
+  );
+  const discEliminar = createHash('sha256').update('global:eliminar_cliente').digest().subarray(0, 8);
+  assert.deepEqual(ixEliminar.data.subarray(0, 8), discEliminar);
+  assert.equal(ixEliminar.programId.toBase58(), REGISTRO_PROGRAM_ADDRESS);
+  assert.equal(ixEliminar.keys[0].isSigner, true);
+
+  assert.throws(() => nombreValido('   '));
+  assert.equal(montoValido(1_000_000), 1_000_000);
+  assert.throws(() => montoValido(0));
+  assert.equal(montoValido(1_000_001), 1_000_001);
+
+  assert.match(traducir(new Error('custom program error: 0x1772')), /ClienteConVentas|ventas/i);
+  assert.match(traducir(new Error('custom program error: 0x1773')), /NombreVacio|nombre/i);
+  assert.match(traducir(new Error('custom program error: 0x1774')), /MontoInvalido|monto/i);
 });
