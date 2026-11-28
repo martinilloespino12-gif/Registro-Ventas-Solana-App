@@ -1,6 +1,8 @@
 use anchor_lang::prelude::*;
 
-declare_id!("");
+declare_id!("FtMZQA1cqf5jUrwCu3XYqG1RaDqAWoZWttAss4ZWwMxz");
+
+const MONTO_MAXIMO: u32 = 1_000_000; // MEJORA: importe maximo permitido por venta
 
 #[program]
 pub mod registro {
@@ -25,6 +27,9 @@ pub mod registro {
     // "init" no puede ser condicional: Anchor crea las cuentas antes de entrar al handler.
     // Por eso el alta del cliente es su propia instruccion, separada de registrar_venta.
     pub fn crear_cliente(context: Context<NuevoCliente>, nombre: String) -> Result<()> {
+        // MEJORA: el nombre del cliente no puede estar vacio
+        require!(!nombre.trim().is_empty(), Errores::NombreVacio);
+
         let cliente_key = context.accounts.cliente.key(); // Se lee ANTES del &mut para no solapar prestamos
 
         let registro = &mut context.accounts.registro;
@@ -57,6 +62,9 @@ pub mod registro {
         descripcion: String,
         monto: u32,
     ) -> Result<()> {
+        // MEJORA: el monto debe ser mayor a 0 y no superar el maximo
+        require!(monto > 0 && monto <= MONTO_MAXIMO, Errores::MontoInvalido);
+
         context.accounts.venta.set_inner(Venta {
             sku,
             descripcion,
@@ -115,6 +123,12 @@ pub mod registro {
         sku: String,
         nuevo_monto: u32,
     ) -> Result<()> {
+        // MEJORA: el nuevo monto tambien debe ser valido
+        require!(
+            nuevo_monto > 0 && nuevo_monto <= MONTO_MAXIMO,
+            Errores::MontoInvalido
+        );
+
         let venta = &mut context.accounts.venta;
         let viejo_monto = venta.monto;
         venta.monto = nuevo_monto;
@@ -128,6 +142,30 @@ pub mod registro {
 
         Ok(())
     }
+
+    /////////////////////////// Eliminar Cliente ///////////////////////////
+    // Baja condicionada: solo se puede si el cliente no tiene ventas.
+    // El contexto lleva "close = owner": la cuenta se cierra y el rent vuelve al owner.
+    pub fn eliminar_cliente(context: Context<EliminarCliente>, _id_cliente: u16) -> Result<()> {
+        require!(
+            context.accounts.cliente.compras == 0,
+            Errores::ClienteConVentas
+        );
+
+        let cliente_key = context.accounts.cliente.key();
+        let id_cliente = context.accounts.cliente.id_cliente;
+
+        // Se quita la referencia del indice de clientes del registro
+        context
+            .accounts
+            .registro
+            .clientes
+            .retain(|&k| k != cliente_key);
+
+        msg!("Cliente con id: {} eliminado", id_cliente);
+
+        Ok(())
+    }
 }
 
 /////////////////////////// Codigos de Error ///////////////////////////
@@ -137,6 +175,12 @@ pub enum Errores {
     NoOwner,
     #[msg("Error, la venta no esta en el historial del cliente")]
     NoSKU,
+    #[msg("Error, el cliente tiene ventas registradas y no puede eliminarse")]
+    ClienteConVentas,
+    #[msg("Error, el nombre no puede estar vacio")]
+    NombreVacio,
+    #[msg("Error, el monto debe ser mayor a 0 y no superar el maximo permitido")]
+    MontoInvalido,
 }
 
 /////////////////////////// CUENTAS ///////////////////////////
@@ -331,4 +375,25 @@ pub struct EliminarVenta<'info> {
         bump
     )]
     pub venta: Account<'info, Venta>,
+}
+
+/////////////////////////// Eliminar Cliente ///////////////////////////
+/// Instruccion: eliminar_cliente -> cierra la cuenta (baja condicionada)
+
+#[derive(Accounts)]
+#[instruction(id_cliente: u16)]
+pub struct EliminarCliente<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>, // mut: recibe el rent de la cuenta cerrada
+
+    #[account(mut, has_one = owner @ Errores::NoOwner)]
+    pub registro: Account<'info, Registro>, // mut: se actualiza el vector de clientes
+
+    #[account(
+        mut,
+        close = owner,
+        seeds = [b"cliente", registro.key().as_ref(), id_cliente.to_le_bytes().as_ref()],
+        bump
+    )]
+    pub cliente: Account<'info, Cliente>,
 }
